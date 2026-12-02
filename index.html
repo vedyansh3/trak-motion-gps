@@ -3905,39 +3905,13 @@ try { history.replaceState({ n: 0 }, ''); } catch (e) { /* ignore */ }
   /* charge = Rate x Total Installations (pending local entries compute it here; saved ones carry the server total) */
   const expCharge = e => (e._p && e.count !== undefined && e.count !== '' && e.rate !== undefined) ? num(e.rate) * num(e.count) : num(e.charge);
   const expTotal = e => (e.payable !== undefined && e.payable !== '' && !e._p) ? num(e.payable) : expCharge(e) + num(e.fuel) + num(e.foodAmount) + num(e.other) - num(e.ded);
-  /* ---- Summary month picker: plain selects (change event only), summary re-computed in place — no render()/reload ---- */
-  const EXP_MN = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-  const expMonthOf = v => /^\d{4}-(0[1-9]|1[0-2])$/.test(String(v || '')) ? String(v) : todayStr().slice(0, 7);
-  function expCalc(d, m) {
-    const pend = lsGet(EXP_K, []), all = ((d && d.srv) || []).concat(pend);
-    const rows = all.filter(e => String(e.date || '').slice(0, 7) === m);
-    const tot = rows.reduce((a, e) => a + expTotal(e), 0);
-    const yr = all.filter(e => String(e.date || '').slice(0, 4) === m.slice(0, 4)).reduce((a, e) => a + expTotal(e), 0);
-    const byIns = {}; rows.forEach(e => { byIns[e.installer] = (byIns[e.installer] || 0) + expTotal(e); });
-    return { pend, all, rows, tot, yr, byIns };
-  }
-  function expPicker(d, m) {
-    const c = expCalc(d, m), y0 = new Date().getFullYear(), ys = {};
-    for (let y = 2024; y <= y0 + 1; y++) ys[y] = 1;
-    c.all.forEach(e => { const y = Number(String(e.date || '').slice(0, 4)); if (y >= 2000 && y <= 2100) ys[y] = 1; });
-    ys[Number(m.slice(0, 4))] = 1;
-    const mm = Number(m.slice(5, 7)), yy = Number(m.slice(0, 4));
-    return `<div class="row" style="gap:6px;flex-wrap:nowrap"><select class="inp" id="ex_mm" data-change="expMonth" style="width:auto;min-height:40px">${EXP_MN.map((n, i) => `<option value="${i + 1}"${i + 1 === mm ? ' selected' : ''}>${n}</option>`).join('')}</select><select class="inp" id="ex_yy" data-change="expMonth" style="width:auto;min-height:40px">${Object.keys(ys).map(Number).sort((a, b) => a - b).map(y => `<option value="${y}"${y === yy ? ' selected' : ''}>${y}</option>`).join('')}</select></div>`;
-  }
-  function expSumHtml(c) {
-    const rows = c.rows;
-    return `<div class="g2"><div class="tile pb"><b>${money(c.tot)}</b><span>Month payable</span></div><div class="tile s-ok"><b>${money(c.yr)}</b><span>Year payable</span></div></div>
-${kv('Total installations', rows.reduce((a, e) => a + num(e.count), 0))}${kv('Installation charges', money(rows.reduce((a, e) => a + expCharge(e), 0)))}${kv('Fuel expenses', money(rows.reduce((a, e) => a + num(e.fuel), 0)))}${kv('Food (days marked Yes)', rows.filter(e => e.food === 'Yes').length)}${kv('Other expenses', money(rows.reduce((a, e) => a + num(e.other), 0)))}${kv('Deductions', money(rows.reduce((a, e) => a + num(e.ded), 0)))}${Object.keys(c.byIns).map(k => kv(k, money(c.byIns[k]))).join('') || '<div class="sub">No entries this month.</div>'}`;
-  }
-  function expListHtml(c) {
-    const pend = c.pend;
-    return c.rows.slice().reverse().map(e => `<div class="card" style="gap:4px"><div class="row sp"><b class="big">${esc(e.installer)}</b>${pill(e._p ? 'Pending sync' : 'Saved', e._p ? 'py' : 'pg')}</div><div class="sub">${esc(e.date)} · ${e.count !== undefined && e.count !== '' ? esc(e.count) + ' install × ' + money(e.rate) + ' · ' : ''}${esc(e.km || 0)} km · Food ${esc(e.food || 'No')}</div>${kv('Payable', money(expTotal(e)))}${e._p ? `<button class="chip" data-act="expDel" data-pi="${pend.indexOf(e)}">🗑 Delete</button>` : (e.id ? `<button class="chip" data-act="expDel" data-id="${esc(e.id)}" data-t="${esc(e.installer)} · ${esc(e.date)}">🗑 Delete</button>` : '')}</div>`).join('');
-  }
   SCREENS.expenses = {
     title: 'Installer Expenses', perm: 'expenses',
     load: async () => { let srv = []; try { let r; try { r = await rpcRaw('listInstallerExpensesV23', {}); } catch (x) { if (!x || ['UNKNOWN_ACTION', 'NOT_IMPLEMENTED'].indexOf(x.code) < 0) throw x; r = await rpcRaw('listInstallerExpenses', {}); } srv = r.items || r.rows || []; } catch (e) { srv = null; } return { srv }; },
     view(d) {
-      const m = expMonthOf(S.params.m), c = expCalc(d, m);
+      const pend = lsGet(EXP_K, []), m = S.params.m || todayStr().slice(0, 7), all = (d.srv || []).concat(pend);
+      const rows = all.filter(e => String(e.date || '').slice(0, 7) === m), tot = rows.reduce((a, e) => a + expTotal(e), 0), yr = all.filter(e => String(e.date || '').slice(0, 4) === m.slice(0, 4)).reduce((a, e) => a + expTotal(e), 0);
+      const byIns = {}; rows.forEach(e => { byIns[e.installer] = (byIns[e.installer] || 0) + expTotal(e); });
       return scr('Installer Expenses', `${d.srv === null ? '<div class="note y">Server saving is not connected yet. Entries are kept on this phone as <b>Pending sync</b> — not on the server.</div>' : ''}
 <div class="card"><b>New expense</b>${fld('ex_ins', 'Installer *')}${fld('ex_date', 'Date', `value="${todayStr()}"`, 'date')}
 <div class="g2">${fld('ex_chg', 'Installation charge ₹ (per installation)', 'inputmode="decimal"')}${fld('ex_cnt', 'Total installations *', 'inputmode="numeric"')}</div>
@@ -3946,9 +3920,10 @@ ${kv('Total installations', rows.reduce((a, e) => a + num(e.count), 0))}${kv('In
 <div class="g2">${sel('ex_food', 'Food', ['No', 'Yes'])}${fld('ex_oth', 'Other expenses ₹', 'inputmode="decimal"')}</div>
 ${fld('ex_ded', 'Deductions ₹', 'inputmode="decimal"')}
 ${fld('ex_rem', 'Remarks')}${fld('ex_bill', 'Bill (optional)', 'accept="image/*,application/pdf"', 'file')}<div class="err" id="ex_err"></div><button class="btn org" data-act="expSave">Save expense</button></div>
-<div class="card"><div class="row sp"><b>Summary</b>${expPicker(d, m)}</div>
-<div id="ex_sum" style="display:contents">${expSumHtml(c)}</div></div>
-<div id="ex_list" style="display:contents">${expListHtml(c)}</div>`, { back: true });
+<div class="card"><div class="row sp"><b>Summary</b><input class="inp" style="width:auto;min-height:40px" type="month" id="ex_m" value="${m}" data-act="expMonth"></div>
+<div class="g2"><div class="tile pb"><b>${money(tot)}</b><span>Month payable</span></div><div class="tile s-ok"><b>${money(yr)}</b><span>Year payable</span></div></div>
+${kv('Total installations', rows.reduce((a, e) => a + num(e.count), 0))}${kv('Installation charges', money(rows.reduce((a, e) => a + expCharge(e), 0)))}${kv('Fuel expenses', money(rows.reduce((a, e) => a + num(e.fuel), 0)))}${kv('Food (days marked Yes)', rows.filter(e => e.food === 'Yes').length)}${kv('Other expenses', money(rows.reduce((a, e) => a + num(e.other), 0)))}${kv('Deductions', money(rows.reduce((a, e) => a + num(e.ded), 0)))}${Object.keys(byIns).map(k => kv(k, money(byIns[k]))).join('') || '<div class="sub">No entries this month.</div>'}</div>
+${rows.slice().reverse().map(e => `<div class="card" style="gap:4px"><div class="row sp"><b class="big">${esc(e.installer)}</b>${pill(e._p ? 'Pending sync' : 'Saved', e._p ? 'py' : 'pg')}</div><div class="sub">${esc(e.date)} · ${e.count !== undefined && e.count !== '' ? esc(e.count) + ' install × ' + money(e.rate) + ' · ' : ''}${esc(e.km || 0)} km · Food ${esc(e.food || 'No')}</div>${kv('Payable', money(expTotal(e)))}${e._p ? `<button class="chip" data-act="expDel" data-pi="${pend.indexOf(e)}">🗑 Delete</button>` : (e.id ? `<button class="chip" data-act="expDel" data-id="${esc(e.id)}" data-t="${esc(e.installer)} · ${esc(e.date)}">🗑 Delete</button>` : '')}</div>`).join('')}`, { back: true });
     }
   };
   ACT.expDel = async el => {
@@ -3961,14 +3936,7 @@ ${fld('ex_rem', 'Remarks')}${fld('ex_bill', 'Bill (optional)', 'accept="image/*,
     try { await rpcRaw('deleteInstallerExpense', { id: el.dataset.id }); toast('Expense deleted', 'ok'); render(); }
     catch (e) { el.disabled = false; toast('Not deleted — ' + e.message, 'bad'); }
   };
-  ACT.expMonth = () => {
-    const mm = $('#ex_mm'), yy = $('#ex_yy'); if (!mm || !yy) return;
-    const m = yy.value + '-' + String(mm.value).padStart(2, '0');
-    S.params = Object.assign({}, S.params, { m });          /* keep any other screen params; no render(), no reload */
-    const c = expCalc(S.data, m), sm = $('#ex_sum'), ls = $('#ex_list');
-    if (sm) sm.innerHTML = expSumHtml(c);
-    if (ls) ls.innerHTML = expListHtml(c);
-  };
+  ACT.expMonth = el => { S.params = { m: el.value }; render(); };
   ACT.expSave = async el => {
     const e = { installer: val('ex_ins'), date: val('ex_date'), charge: val('ex_chg'), fuel: val('ex_fuel'), km: val('ex_km'), food: val('ex_food'), other: val('ex_oth'), ded: val('ex_ded'), remarks: val('ex_rem') };
     if (!e.installer) { $('#ex_err').textContent = 'Installer name is required.'; return; }
